@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Earth Intelligence System - Egypt Dashboard</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0a0e1a; color: #e0e6ed;
+            transition: all 0.3s ease;
+        }
+        body.rtl {
+            font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
+            direction: rtl;
+        }
+        .dashboard {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            grid-template-rows: 60px 1fr 200px;
+            gap: 10px; height: 100vh; padding: 10px;
+        }
+        .header {
+            grid-column: 1 / -1;
+            background: linear-gradient(135deg, #1a2332, #2a3a5a);
+            border-radius: 10px; padding: 10px 20px;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .sidebar { background: #141c2b; border-radius: 10px; padding: 15px; overflow-y: auto; }
+        .main-content { background: #141c2b; border-radius: 10px; padding: 15px; overflow-y: auto; }
+        .footer {
+            grid-column: 1 / -1; background: #141c2b; border-radius: 10px; padding: 15px;
+            display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px;
+        }
+        .stat-card { background: #1a2332; border-radius: 8px; padding: 15px; border-left: 4px solid #00cc88; }
+        .stat-card.critical { border-left-color: #ff4444; }
+        .stat-card.warning { border-left-color: #ffcc00; }
+        .stat-value { font-size: 28px; font-weight: bold; color: #00cc88; }
+        .stat-label { font-size: 14px; color: #8899aa; }
+        .alert-item { background: #1a2332; border-radius: 5px; padding: 10px; margin-bottom: 8px; border-left: 3px solid #ffcc00; }
+        .alert-item.critical { border-left-color: #ff4444; }
+        .alert-item .timestamp { font-size: 12px; color: #8899aa; }
+        .map-container { height: 400px; border-radius: 8px; overflow: hidden; margin-bottom: 15px; }
+        .chart-container { height: 250px; margin-top: 15px; }
+        .btn {
+            background: #00cc88; color: #0a0e1a; border: none; padding: 8px 16px;
+            border-radius: 5px; cursor: pointer; font-weight: bold;
+        }
+        .btn:hover { background: #00dd99; }
+        .btn-secondary { background: #2a3a5a; color: #e0e6ed; }
+        .lang-toggle {
+            background: #2a3a5a; color: #e0e6ed; border: 1px solid #4a5a7a;
+            padding: 6px 14px; border-radius: 5px; cursor: pointer; font-size: 13px;
+        }
+        .lang-toggle:hover { background: #3a4a6a; }
+        .header-left { display: flex; align-items: center; gap: 15px; }
+        body.rtl .stat-card { border-left: none; border-right: 4px solid #00cc88; }
+        body.rtl .stat-card.critical { border-right-color: #ff4444; }
+        body.rtl .stat-card.warning { border-right-color: #ffcc00; }
+        body.rtl .alert-item { border-left: none; border-right: 3px solid #ffcc00; }
+        body.rtl .alert-item.critical { border-right-color: #ff4444; }
+        body.rtl .header, body.rtl .sidebar, body.rtl .main-content, body.rtl .footer { text-align: right; }
+    </style>
+</head>
+<body>
+    <div class="dashboard">
+        <!-- Header -->
+        <div class="header">
+            <div class="header-left">
+                <div>
+                    <h1 id="title-en">🌍 Earth Intelligence System</h1>
+                    <h1 id="title-ar" style="display:none">🌍 نظام الاستخبارات الأرضية</h1>
+                    <span id="subtitle-en" style="font-size: 14px; color: #8899aa;">Egypt Monitoring Platform</span>
+                    <span id="subtitle-ar" style="display:none; font-size: 14px; color: #8899aa;">منصة مراقبة مصر</span>
+                </div>
+                <button class="lang-toggle" id="langBtn" onclick="toggleLang()">🇸🇦 العربية</button>
+            </div>
+            <div>
+                <span id="last-update" style="margin-right: 20px; font-size: 14px; color: #8899aa;">Last Update: Loading...</span>
+                <button class="btn" onclick="refreshData()" id="btn-refresh">⟳ Refresh</button>
+                <button class="btn btn-secondary" onclick="exportReport()" id="btn-export">📊 Export</button>
+            </div>
+        </div>
+
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <h3 id="indicators-title">📊 Key Indicators</h3>
+            <div style="margin-top: 15px;">
+                <div class="stat-card">
+                    <div class="stat-value" id="ndvi-value">0.035</div>
+                    <div class="stat-label"><span class="label-text" data-en="NDVI Index" data-ar="مؤشر NDVI">NDVI Index</span> <span id="ndvi-trend" style="color: #ff4444;">↓</span></div>
+                </div>
+                <div class="stat-card critical">
+                    <div class="stat-value" id="water-value">159,000</div>
+                    <div class="stat-label"><span class="label-text" data-en="Water Area (ha)" data-ar="مساحة المياه (هكتار)">Water Area (ha)</span></div>
+                </div>
+                <div class="stat-card warning">
+                    <div class="stat-value" id="urban-value">15.2%</div>
+                    <div class="stat-label"><span class="label-text" data-en="Urban Coverage" data-ar="التغطية الحضرية">Urban Coverage</span></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value" id="vegetation-value">12.3%</div>
+                    <div class="stat-label"><span class="label-text" data-en="Vegetation Cover" data-ar="الغطاء النباتي">Vegetation Cover</span></div>
+                </div>
+            </div>
+
+            <h3 style="margin-top: 20px;" id="alerts-title">🚨 Recent Alerts</h3>
+            <div id="alerts-list">
+                <div class="alert-item critical">
+                    <strong class="label-text" data-en="Water Scarcity" data-ar="ندرة المياه">Water Scarcity</strong>
+                    <div class="label-text" data-en="Critical water shortage detected in Upper Egypt" data-ar="تم الكشف عن نقص حاد في المياه في صعيد مصر">Critical water shortage detected in Upper Egypt</div>
+                    <div class="timestamp">2 hours ago</div>
+                </div>
+                <div class="alert-item">
+                    <strong class="label-text" data-en="Vegetation Decline" data-ar="تراجع الغطاء النباتي">Vegetation Decline</strong>
+                    <div class="label-text" data-en="NDVI decreased by 2% in Nile Delta" data-ar="انخفض NDVI بنسبة 2% في دلتا النيل">NDVI decreased by 2% in Nile Delta</div>
+                    <div class="timestamp">1 day ago</div>
+                </div>
+                <div class="alert-item">
+                    <strong class="label-text" data-en="Urban Expansion" data-ar="التوسع الحضري">Urban Expansion</strong>
+                    <div class="label-text" data-en="3.2% growth detected in Cairo region" data-ar="تم اكتشاف نمو بنسبة 3.2% في منطقة القاهرة">3.2% growth detected in Cairo region</div>
+                    <div class="timestamp">3 days ago</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="main-content">
+            <div class="map-container" id="map"></div>
+
+            <div style="display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;" id="region-buttons">
+                <button class="btn btn-secondary region-btn" data-region="overview" onclick="selectRegion('overview')" style="font-size: 13px;">🗺️ All Egypt</button>
+                <button class="btn btn-secondary region-btn" data-region="nile_delta" onclick="selectRegion('nile_delta')" style="font-size: 13px;">🌿 Nile Delta</button>
+                <button class="btn btn-secondary region-btn" data-region="greater_cairo" onclick="selectRegion('greater_cairo')" style="font-size: 13px;">🏙️ Greater Cairo</button>
+                <button class="btn btn-secondary region-btn" data-region="upper_egypt" onclick="selectRegion('upper_egypt')" style="font-size: 13px;">🏜️ Upper Egypt</button>
+                <span id="region-status" style="font-size: 13px; color: #8899aa; margin-left: auto; align-self: center;"></span>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                <div class="chart-container">
+                    <canvas id="ndviChart"></canvas>
+                </div>
+                <div class="chart-container">
+                    <canvas id="landCoverChart"></canvas>
+                </div>
+            </div>
+
+            <div style="margin-top: 15px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px;">
+                <div style="background: #1a2332; border-radius: 8px; padding: 10px; text-align: center;">
+                    <h4 class="label-text" data-en="Data Quality" data-ar="جودة البيانات">Data Quality</h4>
+                    <div style="font-size: 24px; color: #00cc88;">87%</div>
+                    <div style="font-size: 12px; color: #8899aa;" class="label-text" data-en="Overall Accuracy" data-ar="الدقة الإجمالية">Overall Accuracy</div>
+                </div>
+                <div style="background: #1a2332; border-radius: 8px; padding: 10px; text-align: center;">
+                    <h4 class="label-text" data-en="Coverage" data-ar="التغطية">Coverage</h4>
+                    <div style="font-size: 24px; color: #00cc88;" id="coverage-value">100</div>
+                    <div style="font-size: 12px; color: #8899aa;" class="label-text" data-en="Satellite Images" data-ar="الصور الفضائية">Satellite Images</div>
+                </div>
+                <div style="background: #1a2332; border-radius: 8px; padding: 10px; text-align: center;">
+                    <h4 class="label-text" data-en="Confidence" data-ar="الثقة">Confidence</h4>
+                    <div style="font-size: 24px; color: #00cc88;">83%</div>
+                    <div style="font-size: 12px; color: #8899aa;" class="label-text" data-en="Kappa Coefficient" data-ar="معامل كابا">Kappa Coefficient</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="footer">
+            <div>
+                <h4 class="label-text" data-en="📡 Data Sources" data-ar="📡 مصادر البيانات">📡 Data Sources</h4>
+                <ul style="list-style: none; margin-top: 5px;">
+                    <li>• Sentinel-2 (10m)</li>
+                    <li>• Landsat-8 (30m)</li>
+                    <li>• MODIS (250m)</li>
+                    <li>• Sentinel-1 (SAR)</li>
+                </ul>
+            </div>
+            <div>
+                <h4 class="label-text" data-en="🔄 Status" data-ar="🔄 الحالة">🔄 Status</h4>
+                <ul style="list-style: none; margin-top: 5px;">
+                    <li id="system-status"><span class="label-text" data-en="✅ System Operational" data-ar="✅ النظام يعمل">✅ System Operational</span></li>
+                    <li id="processing-status"><span class="label-text" data-en="⏳ Processing: Idle" data-ar="⏳ المعالجة: خاملة">⏳ Processing: Idle</span></li>
+                    <li id="last-scrape">📅 Last Scrape: Loading...</li>
+                </ul>
+            </div>
+            <div>
+                <h4 class="label-text" data-en="📋 Quick Actions" data-ar="📋 إجراءات سريعة">📋 Quick Actions</h4>
+                <button class="btn" onclick="generateReport()" style="margin-top: 5px; width: 100%;">
+                    <span class="label-text" data-en="Generate Full Report" data-ar="إنشاء تقرير كامل">Generate Full Report</span>
+                </button>
+                <button class="btn btn-secondary" onclick="exportData()" style="margin-top: 5px; width: 100%;">
+                    <span class="label-text" data-en="Export Data (CSV)" data-ar="تصدير البيانات (CSV)">Export Data (CSV)</span>
+                </button>
+            </div>
+            <div style="display: flex; align-items: center; justify-content: center; gap: 12px; grid-column: 1 / -1; margin-top: 5px; border-top: 1px solid #2a3a5a; padding-top: 10px;">
+                <img src="/static/images/karim.png" style="width: 36px; height: 36px; border-radius: 50%; border: 2px solid #00cc88; object-fit: cover;" alt="karim">
+                <span style="color: #8899aa; font-size: 14px;">@karim arafa</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ── Language ──
+        let currentLang = localStorage.getItem('lang') || 'en';
+
+        function toggleLang() {
+            currentLang = currentLang === 'en' ? 'ar' : 'en';
+            localStorage.setItem('lang', currentLang);
+            applyLang();
+        }
+
+        function applyLang() {
+            const isAr = currentLang === 'ar';
+            document.body.classList.toggle('rtl', isAr);
+            document.documentElement.lang = currentLang;
+            document.getElementById('langBtn').textContent = isAr ? '🇬🇧 English' : '🇸🇦 العربية';
+            document.getElementById('title-en').style.display = isAr ? 'none' : '';
+            document.getElementById('title-ar').style.display = isAr ? '' : 'none';
+            document.getElementById('subtitle-en').style.display = isAr ? 'none' : '';
+            document.getElementById('subtitle-ar').style.display = isAr ? '' : 'none';
+            document.getElementById('indicators-title').textContent = isAr ? '📊 المؤشرات الرئيسية' : '📊 Key Indicators';
+            document.getElementById('alerts-title').textContent = isAr ? '🚨 التنبيهات الأخيرة' : '🚨 Recent Alerts';
+            document.getElementById('btn-refresh').textContent = isAr ? '⟳ تحديث' : '⟳ Refresh';
+            document.getElementById('btn-export').textContent = isAr ? '📊 تصدير' : '📊 Export';
+            document.querySelectorAll('.label-text').forEach(el => {
+                el.textContent = isAr ? el.dataset.ar : el.dataset.en;
+            });
+            const updateSpan = document.getElementById('last-update');
+            if (updateSpan.textContent.includes('Last Update:') && isAr) {
+                updateSpan.textContent = updateSpan.textContent.replace('Last Update:', 'آخر تحديث:');
+            } else if (updateSpan.textContent.includes('آخر تحديث:') && !isAr) {
+                updateSpan.textContent = updateSpan.textContent.replace('آخر تحديث:', 'Last Update:');
+            }
+            const scrapSpan = document.getElementById('last-scrape');
+            if (scrapSpan.textContent.includes('Last Scrape:') && isAr) {
+                scrapSpan.textContent = scrapSpan.textContent.replace('Last Scrape:', '📅 آخر مسح:');
+            } else if (scrapSpan.textContent.includes('آخر مسح:') && !isAr) {
+                scrapSpan.textContent = scrapSpan.textContent.replace('📅 آخر مسح:', '📅 Last Scrape:');
+            }
+            // Region buttons
+            document.querySelectorAll('.region-btn').forEach(el => {
+                const r = el.dataset.region;
+                const n = REGION_NAMES[r];
+                if (n) el.textContent = isAr ? n.ar : n.en;
+            });
+            const overviewBtn = document.querySelector('[data-region="overview"]');
+            if (overviewBtn) overviewBtn.textContent = isAr ? '🗺️ مصر كلها' : '🗺️ All Egypt';
+            // Update legend
+            document.querySelectorAll('.legend-item').forEach(el => {
+                el.innerHTML = isAr ? el.dataset.ar : el.dataset.en;
+            });
+            // Update chart titles
+            if (ndviChart) {
+                ndviChart.options.plugins.title.text = isAr ? 'اتجاه NDVI (2026)' : 'NDVI Trend (2026)';
+                ndviChart.update();
+            }
+            if (landCoverChart) {
+                landCoverChart.data.labels = isAr
+                    ? ['الغطاء النباتي', 'المياه', 'المناطق الحضرية', 'الأراضي الجرداء']
+                    : ['Vegetation', 'Water', 'Urban', 'Bare Land'];
+                landCoverChart.options.plugins.title.text = isAr ? 'توزيع الغطاء الأرضي' : 'Land Cover Distribution';
+                landCoverChart.update();
+            }
+        }
+
+        // ── Map with 4 layers ──
+        const map = L.map('map').setView([26.5, 30.0], 6);
+
+        const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap', maxZoom: 19
+        });
+        const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            attribution: '© Esri', maxZoom: 19
+        });
+        const terrain = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenTopoMap', maxZoom: 17
+        });
+        const street = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+            attribution: '© CARTO', maxZoom: 19
+        });
+
+        osm.addTo(map);
+
+        const baseMaps = {
+            "Open Street Map": osm,
+            "Satellite Imagery": satellite,
+            "Terrain": terrain,
+            "Street Map": street,
+        };
+
+        // ── Region selector & GeoJSON overlay ──
+        const REGION_BOUNDS = {
+            overview: [[22.0, 24.5], [32.0, 37.0]],
+            nile_delta: [[30.0, 30.0], [31.8, 32.5]],
+            greater_cairo: [[29.5, 30.8], [30.3, 31.8]],
+            upper_egypt: [[24.0, 30.5], [29.5, 33.5]],
+        };
+        const REGION_NAMES = {
+            overview: { en: 'All Egypt', ar: 'مصر كلها' },
+            nile_delta: { en: 'Nile Delta', ar: 'دلتا النيل' },
+            greater_cairo: { en: 'Greater Cairo', ar: 'القاهرة الكبرى' },
+            upper_egypt: { en: 'Upper Egypt', ar: 'صعيد مصر' },
+        };
+        const EGYPT_LC_PCT = { vegetation: 3.73, water: 0.80, urban: 0.50, bare_land: 94.97 };
+
+        let geoLayer = L.geoJSON(null, {
+            style: f => ({
+                color: f.properties.color || '#888',
+                weight: 1.5,
+                opacity: 0.8,
+                fillOpacity: 0.4,
+            }),
+            onEachFeature: (f, l) => {
+                const isAr = currentLang === 'ar';
+                if (f.properties.class) {
+                    const label = isAr
+                        ? { vegetation: 'نباتات', water: 'مياه', urban: 'حضري', bare_land: 'أرض جرداء' }[f.properties.class] || f.properties.class
+                        : f.properties.class;
+                    l.bindPopup(`<b>${label}</b>`);
+                }
+            }
+        });
+        let currentRegion = 'overview';
+        const regionStatus = document.getElementById('region-status');
+
+        function selectRegion(region) {
+            currentRegion = region;
+            document.querySelectorAll('.region-btn').forEach(b => { b.classList.remove('btn'); b.classList.add('btn-secondary'); });
+            const btn = document.querySelector(`[data-region="${region}"]`);
+            if (btn) { btn.classList.remove('btn-secondary'); btn.classList.add('btn'); }
+            const isAr = currentLang === 'ar';
+            regionStatus.textContent = isAr ? 'جاري تحميل...' : 'Loading...';
+            setProcessing('loading');
+            if (!map.hasLayer(geoLayer)) map.addLayer(geoLayer);
+
+            if (region === 'overview') {
+                geoLayer.clearLayers();
+                regionStatus.textContent = '';
+                setProcessing('idle');
+                map.fitBounds(REGION_BOUNDS.overview, { padding: [20, 20] });
+                updateChartWithLC(EGYPT_LC_PCT);
+                updateSidebarLC(EGYPT_LC_PCT);
+                return;
+            }
+
+            fetch(`/api/land-cover-geojson/${region}`)
+                .then(r => r.json())
+                .then(data => {
+                    if (data.error) { regionStatus.textContent = `Error: ${data.error}`; setProcessing('error'); return; }
+                    geoLayer.clearLayers();
+                    const gj = data.geojson;
+                    if (!gj || !gj.features || gj.features.length === 0) {
+                        regionStatus.textContent = isAr ? 'لا توجد معالم' : 'No features';
+                        setProcessing('complete');
+                        return;
+                    }
+                    geoLayer.addData(gj);
+                    map.fitBounds(geoLayer.getBounds(), { padding: [20, 20] });
+
+                    // Update charts with region-specific data
+                    const lc = data.land_cover_pct;
+                    if (lc) updateChartWithLC(lc);
+                    updateSidebarLC(lc);
+                    const nFeats = gj.features.length;
+                    regionStatus.textContent = isAr
+                        ? `${data.label_ar} — ${data.date} — ${nFeats} مضلع`
+                        : `${data.label} — ${data.date} — ${nFeats} polygons`;
+                    setProcessing('complete');
+                })
+                .catch(err => {
+                    regionStatus.textContent = `Error: ${err.message}`;
+                    setProcessing('error');
+                });
+        }
+
+        function setProcessing(status) {
+            const el = document.getElementById('processing-status');
+            const isAr = currentLang === 'ar';
+            if (status === 'idle') {
+                el.innerHTML = `<span class="label-text" data-en="⏳ Processing: Idle" data-ar="⏳ المعالجة: خاملة">${isAr ? '⏳ المعالجة: خاملة' : '⏳ Processing: Idle'}</span>`;
+            } else if (status === 'loading') {
+                el.innerHTML = `<span style="color:#ffcc00">${isAr ? '⏳ جاري التحميل...' : '⏳ Loading...'}</span>`;
+            } else if (status === 'complete') {
+                el.innerHTML = `<span style="color:#00cc88">${isAr ? '✅ اكتملت المعالجة' : '✅ Processing Complete'}</span>`;
+            } else if (status === 'error') {
+                el.innerHTML = `<span style="color:#ff4444">${isAr ? '❌ خطأ في المعالجة' : '❌ Processing Error'}</span>`;
+            }
+        }
+
+        function updateChartWithLC(lc) {
+            if (!landCoverChart) return;
+            landCoverChart.data.datasets[0].data = [
+                lc.vegetation, lc.water, lc.urban, lc.bare_land
+            ];
+            landCoverChart.update();
+        }
+
+        function updateSidebarLC(lc) {
+            document.getElementById('vegetation-value').textContent = (lc.vegetation || 0) + '%';
+            document.getElementById('urban-value').textContent = (lc.urban || 0) + '%';
+        }
+
+        // Add overlay to map FIRST so control checkbox starts checked
+        map.addLayer(geoLayer);
+        const overlayMap = { "🗺️ Land Cover / الغطاء الأرضي": geoLayer };
+        L.control.layers(baseMaps, overlayMap, { position: 'topright' }).addTo(map);
+
+        // Legend
+        const legend = L.control({position: 'bottomright'});
+        legend.onAdd = function(map) {
+            const div = L.DomUtil.create('div', 'info legend');
+            div.style.background = 'rgba(20, 28, 43, 0.9)';
+            div.style.padding = '10px'; div.style.borderRadius = '8px'; div.style.color = '#e0e6ed';
+            div.innerHTML = `
+                <div class="legend-item" data-en='<span style="color: #00cc88;">●</span> Vegetation' data-ar='<span style="color: #00cc88;">●</span> الغطاء النباتي'><span style="color: #00cc88;">●</span> Vegetation</div>
+                <div class="legend-item" data-en='<span style="color: #4488ff;">●</span> Water' data-ar='<span style="color: #4488ff;">●</span> المياه'><span style="color: #4488ff;">●</span> Water</div>
+                <div class="legend-item" data-en='<span style="color: #ff6644;">●</span> Urban' data-ar='<span style="color: #ff6644;">●</span> المناطق الحضرية'><span style="color: #ff6644;">●</span> Urban</div>
+                <div class="legend-item" data-en='<span style="color: #ccaa88;">●</span> Bare Land' data-ar='<span style="color: #ccaa88;">●</span> الأراضي الجرداء'><span style="color: #ccaa88;">●</span> Bare Land</div>
+            `;
+            return div;
+        };
+        legend.addTo(map);
+
+        // ── Charts ──
+        let ndviChart = null;
+        let landCoverChart = null;
+
+        function initCharts() {
+            const isAr = currentLang === 'ar';
+            const ctx1 = document.getElementById('ndviChart').getContext('2d');
+            ndviChart = new Chart(ctx1, {
+                type: 'line',
+                data: {
+                    labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+                    datasets: [{
+                        label: isAr ? 'اتجاه NDVI' : 'NDVI Trend',
+                        data: [0.045, 0.042, 0.038, 0.035, 0.032, 0.030, 0.028, 0.030, 0.035, 0.040, 0.042, 0.040],
+                        borderColor: '#00cc88', backgroundColor: 'rgba(0, 204, 136, 0.1)', fill: true
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { title: { display: true, text: isAr ? 'اتجاه NDVI (2026)' : 'NDVI Trend (2026)', color: '#e0e6ed' } },
+                    scales: { y: { grid: { color: 'rgba(255,255,255,0.05)' } }, x: { grid: { display: false } } }
+                }
+            });
+
+            const ctx2 = document.getElementById('landCoverChart').getContext('2d');
+            landCoverChart = new Chart(ctx2, {
+                type: 'doughnut',
+                data: {
+                    labels: isAr ? ['الغطاء النباتي', 'المياه', 'المناطق الحضرية', 'الأراضي الجرداء'] : ['Vegetation', 'Water', 'Urban', 'Bare Land'],
+                    datasets: [{
+                        data: [3.73, 0.80, 0.50, 94.97],
+                        backgroundColor: ['#00cc88', '#4488ff', '#ff6644', '#ccaa88']
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { title: { display: true, text: isAr ? 'توزيع الغطاء الأرضي' : 'Land Cover Distribution', color: '#e0e6ed' } }
+                }
+            });
+        }
+
+        async function refreshData() {
+            try {
+                setProcessing('loading');
+                const response = await fetch('/api/current-analysis');
+                const data = await response.json();
+                const isAr = currentLang === 'ar';
+
+                document.getElementById('ndvi-value').textContent = (data.ndvi.current || data.ndvi.mean || 0).toFixed(3);
+                document.getElementById('water-value').textContent = (data.water.area_ha || 0).toLocaleString();
+                document.getElementById('urban-value').textContent = (data.land_cover.urban.percentage || 0) + '%';
+                document.getElementById('vegetation-value').textContent = (data.land_cover.vegetation.percentage || 0) + '%';
+
+                if (landCoverChart) {
+                    landCoverChart.data.datasets[0].data = [
+                        data.land_cover.vegetation.percentage,
+                        data.land_cover.water.percentage,
+                        data.land_cover.urban.percentage,
+                        data.land_cover.bare_land.percentage
+                    ];
+                    landCoverChart.update();
+                }
+
+                document.getElementById('coverage-value').textContent = data.metadata.n_images_analyzed || data.ndvi.source || '100';
+
+                const prefix = isAr ? 'آخر تحديث: ' : 'Last Update: ';
+                document.getElementById('last-update').textContent = prefix +
+                    new Date(data.metadata.processing_date).toLocaleString(isAr ? 'ar-EG' : undefined);
+                const scrapPrefix = isAr ? '📅 آخر مسح: ' : '📅 Last Scrape: ';
+                document.getElementById('last-scrape').textContent = scrapPrefix + (data.metadata.latest_image || 'N/A');
+                setProcessing('complete');
+            } catch (error) {
+                console.error('Error refreshing data:', error);
+                setProcessing('error');
+            }
+        }
+
+        function generateReport() { window.open('/api/download-report', '_blank'); }
+        function exportData() { window.open('/api/export-data', '_blank'); }
+        function exportReport() { generateReport(); }
+
+        // Apply initial lang and init
+        applyLang();
+        initCharts();
+        refreshData();
+        setInterval(refreshData, 300000);
+        // Load Nile Delta on startup so user sees features immediately
+        setTimeout(() => selectRegion('nile_delta'), 500);
+    </script>
+</body>
+</html>
